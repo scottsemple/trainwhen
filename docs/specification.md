@@ -1,6 +1,6 @@
 # TrainWhen Specification
 
-Status: draft scaffold
+Status: draft — the executable item grammar (Section 2.1.1) and repetition containers (Section 4.2) are settled for v0.0.1; remaining design questions are listed in Section 10.
 
 This document is the authoritative draft for TrainWhen prescription semantics. Examples and agent skills must follow it. Sections marked **Unresolved** are design questions, not implicit permission for an implementation to guess.
 
@@ -32,13 +32,46 @@ A hyphenated line creates an ordered item:
 
 An item may be:
 
-- an executable activity or exercise;
-- a structural container such as `sequence`, `sets`, or `series`;
+- an executable activity or exercise (Section 2.1.1);
+- a structural container: a `sequence` or a repetition container (Section 4.2);
 - a transition such as `rest` or `recover`;
 - a reference such as a warmup or cooldown; or
 - a partial prescription completed through inheritance.
 
 Sibling items execute in listed order unless a structural container defines repetition.
+
+### 2.1.1 Executable item grammar
+
+A physical work item has the fixed form:
+
+```text
+- <exercise> <volume> [@ <load>...]
+```
+
+For example:
+
+```text
+- run 45 min @ 80%
+- rest 60 s
+- recover 400 m @ marathon pace
+```
+
+**exercise** is the activity or exercise to perform, such as `run`, `bike`, or `half-squat jump`. Plain activities and file-backed exercises occupy the same slot. `rest` and `recover` are reserved exercises that describe transitions (Section 6). An item may instead reference a canonical object by Obsidian wiki link, such as a generic `[[cooldown]]` exercise or a sub-prescription such as `[[RAMP for Sprints]]`; reference resolution is unresolved (Section 10).
+
+**volume** is the completion condition for one uninterrupted execution: a duration (`45 min`), a distance (`400 m`), or a repetition count (`8 reps`).
+
+**load**, introduced by `@`, is what the work is performed against. Load has two sub-components:
+
+- **external load**: absolute, environmental, or equipment parameters that can be executed without athlete benchmarks, such as `2% incline`;
+- **internal load**: the athlete-relative sub-component, resolved against a benchmark, such as `80% 1RM`, `95% FTP`, `RPE 5`, or `80%` of a default benchmark. Internal load **is** intensity: the two terms name the same concept.
+
+Rules:
+
+1. Slot order is fixed: exercise, then volume, then load.
+2. Every slot is optional at the line level; inheritance supplies missing slots (Sections 3 and 5), and completeness is enforced only after inheritance.
+3. An item line must supply at least one slot.
+4. Nothing else may appear on an item line. Prose belongs on an indented display line beneath it (Section 2.3).
+5. Load is specified per item, not per workout: items in one workout may use different exercises and different load types.
 
 ### 2.2 Structured properties
 
@@ -74,9 +107,9 @@ An ordered item does not need to repeat components inherited from its ancestors.
   - @ 15% incline
 ```
 
-Each child becomes a complete run step after inheriting the shared activity, duration, and RPE from the sequence.
+Each child becomes a complete run step after inheriting the shared exercise, volume, and load from the sequence.
 
-Human-facing source should favor compact prescription syntax. Implementations may normalize it internally into fields such as activity, duration, effort, incline, load, and tempo; authors should not have to write that expanded representation.
+Human-facing source should favor compact prescription syntax. Implementations may normalize it internally into the slots of Section 2.1.1 — exercise, volume, and load — plus structured properties such as tempo; authors should not have to write that expanded representation.
 
 ## 4. Containers
 
@@ -95,19 +128,33 @@ Containers establish execution structure and an inheritance scope.
 
 A sequence does not imply repetition.
 
-### 4.2 Sets
+### 4.2 Repetition containers
 
-`N sets` repeats its child block `N` times.
+A repetition container repeats its child block `N` times. It is one construct with two spelling families:
+
+```text
+- 2x
+- 2 series
+- 6 sets
+- 8 reps
+```
+
+Rules:
+
+1. A hyphenated line consisting solely of `Nx`, `N series`, `N sets`, or `N reps` is a repetition container.
+2. `N` must be a positive integer, and a repetition container must have at least one child.
+3. Repetition containers may nest to any depth.
+4. On an item line, `Nx` or `N reps` immediately following the exercise is a volume spelling, not a container: `- half-squat jump 8x` and `- half-squat jump 8 reps` name one item whose volume is `8 reps`.
+5. A repetition container whose entire block is one volume-less exercise line normalizes identically to that exercise with the count written inline: `- 8x` wrapping `- half-squat jump` and `- half-squat jump 8 reps` produce the same normalized steps.
+6. A terminal `rest` or `recover` inside a repetition container is interstitial (Section 6.1), at every nesting level.
+
+`series`, `sets`, and `reps` are domain spellings of the same repetition construct. They carry no additional structural semantics and none is a synonym for `sequence`.
 
 ```text
 - 6 sets
   - half-squat jump 8 reps
   - rest 60 s
 ```
-
-### 4.3 Series
-
-`N series` repeats its child block `N` times. `series` retains its training-domain meaning and is not a synonym for `sequence`.
 
 ```text
 - 2 series
@@ -116,10 +163,10 @@ A sequence does not imply repetition.
       tempo: 1 rep/s
       load: 35-45% squat 1RM
     - rest 60 s
-  - recover 10 min @ easy
+  - recover 10 min
 ```
 
-The same inheritance rules apply to `sequence`, `sets`, and `series`. Their execution behavior differs.
+The same inheritance rules apply to `sequence` and repetition containers. Their execution behavior differs.
 
 ## 5. Inheritance and overrides
 
@@ -181,7 +228,7 @@ Source:
 
 Normalized result:
 
-| Step | Activity | Duration | Effort | Incline | Instruction |
+| Step | Exercise | Volume | Internal load | External load | Instruction |
 |---:|---|---|---|---|---|
 | 1 | run | 2 min | RPE 5 | 5% | sing while you do it |
 | 2 | run | 2 min | RPE 5 | 10% | skip while you do it |
@@ -194,8 +241,9 @@ A validator should reject at least:
 - conflicting single-valued properties at one scope;
 - a partial item that remains incomplete after inheritance;
 - an unknown structural container;
-- a repeated container with an invalid or non-positive count;
+- a repeated container with an invalid or non-positive count, or a repetition container with no children;
 - malformed or dimensionally invalid units;
+- text on an item line that matches no slot (Section 2.1.1);
 - indentation that does not identify a unique parent; and
 - a structured property key whose meaning is unknown.
 
@@ -229,12 +277,14 @@ It must not silently discard the component.
 
 The following require concrete examples and explicit decisions:
 
-- the complete vocabulary of structured properties;
-- multiple simultaneous targets written on one line;
-- target ranges and comparison operators;
-- duration and completion-condition grammar;
-- whether and how arbitrary containers may carry colon-attached shared prescriptions;
-- reference resolution and parameterized reusable workouts;
+- the complete vocabulary of structured properties, and whether a property line may restate an item slot — current examples conflict (`tempo` appears both hyphenated and in `key:` form; load appears both as an `@` slot and as a `load:` property);
+- load component grammar: ranges (`35-45%`), comparison operators (`<= AeT HR`), unit attachment (`10%` vs `10 %`), and several load components on one line;
+- volume and completion-condition grammar (`open`, `10 min or until HR stabilizes`), and inline repetition chains such as `4x4x`;
+- where transitions bind in multi-level repetition: the proposed canonical `2x > 6x > 8x` example places `rest` inside the reps container and `recover` inside the sets container, which under Section 6.1 separates repetitions and sets rather than sets and series;
+- named sections and role prefixes (`mainset:`, `warmup: [[...]]`, `cooldown: run 15 min ...`) — whether a role key takes a wiki-link reference, an inline item, or an indented block;
+- attached load lines — an indented `@ ...` line beneath an item currently parses as a display instruction under Section 2.3;
+- bare zone-word load — whether a load may appear without `@`, as in `run 15 min super easy`;
+- reference resolution and parameterized reusable workouts, including which item forms accept wiki links and whether a referenced item may carry its own volume or load;
 - progression-level inheritance;
 - exact normalized intermediate representation;
 - validation error format;
